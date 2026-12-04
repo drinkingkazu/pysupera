@@ -379,8 +379,10 @@ class EventWriterV3:
             if v is not None:
                 self._f.attrs[str(k)] = str(v)
 
-    def append_event(self, layout):
-        """Append one event described by an :class:`~pysupera.layout.EventLayout`."""
+    def append_event(self, layout, entry=None):
+        """Append one event described by an :class:`~pysupera.layout.EventLayout`.
+        *entry* (the event's position among the run's inputs) names the label
+        layout's group; this layout has none."""
         cols = layout.columns
         n_rows = len(layout.rows)
         n_pts = layout.n_points
@@ -474,7 +476,10 @@ _LABEL_NAMES = {"geant4_trackid": "track_id", "geant4_parent_trackid": "parent_t
 
 
 class LabelWriter(EventWriterV3):
-    """Labels only, one group per event (``io.layout=label``)::
+    """Labels only, one group per event (``io.layout=label``), named after
+    the event's position among the run's inputs: an input event left out (no
+    JAXTPC entry) leaves a gap, so an entry has the number of its event in a
+    JAXTPC file merged from the same inputs::
 
         entry_NNNNNN/particles/<column>      as in the other layout, without pc_*;
                                              geant4_trackid and geant4_parent_trackid
@@ -515,9 +520,12 @@ class LabelWriter(EventWriterV3):
             if v is not None:
                 self._entry.attrs[k] = int(v)
 
-    def append_event(self, layout):
+    def append_event(self, layout, entry=None):
+        """*entry*: the event's position among the run's inputs (default: its row);
+        an input event left out leaves a gap, as in a JAXTPC file."""
         import h5py
-        self._entry = e = self._f.create_group(f"entry_{self._n_events:06d}")
+        n = self._n_events if entry is None else int(entry)
+        self._entry = e = self._f.create_group(f"entry_{n:06d}")
         g = e.create_group("particles")
         for c in COLUMNS:
             if "pc_" not in c:

@@ -744,13 +744,19 @@ stores each point **once**. On a two-event file that is 6.4 MiB → 1.7 MiB.
 
 ### Label layout — `io.layout=label`
 
-One `entry_NNNNNN` per event with `particles/` and `interactions/` (the columns
+One `entry_NNNNNN` per event, numbered by the event's position among the run's
+inputs (EDepSim events in input order), with `particles/` and `interactions/` (the columns
 below, without `pc_*`) and, per `volume_N`, `fragment_id` and `is_le`, where row
 g-1 is group g. Vectors are float32. There are no points or hit labels.
 `geant4_trackid` and `geant4_parent_trackid` are written as `track_id` and
 `parent_track_id`: they are the mctruth particle row (the step file's `track_id`),
 not Geant4's track id. Each `entry_NNNNNN` has the dprod `event_id`, `job_id` and
-`job_event` as attributes.
+`job_event` as attributes. An input event without a JAXTPC entry (skipped by the
+simulation) is left out and leaves a gap in the numbers, as in the JAXTPC files, so
+an entry has the number of its event in a JAXTPC file merged from the same inputs,
+in the same order, when JAXTPC processed every event of each input (no `--events`
+limit). If no input event has an entry although the JAXTPC files hold entries, the
+files do not go with the inputs and the run stops.
 
 Format 3 inputs (step, mctruth, hits and step_deposit files): `io.input_path` is the
 mctruth file, `reader.jaxtpc_seg_path` the step file, `reader.jaxtpc_inst_path` the
@@ -1809,6 +1815,7 @@ The end of the run log lists the codes found and their first messages.
 | 2 | `NO_PRIMARY_TABLE` | the input has no primary table, so the parent-less particles were taken as primaries (once per file) |
 | 3 | `EMPTY_IMAGE` | every particle of an event has an empty point cloud, and `allow_empty_image=true` let the run go on |
 | 4 | `OUTSIDE_READOUT_WINDOW` | none of an event's deposits arrived inside the readout window; the event was written empty |
+| 5 | `NO_JAXTPC_ENTRY` | an EDepSim event has no entry in the JAXTPC files (the simulation skipped it, e.g. a capacity overflow); the event is left out of the output (one row per event, `event` -1 as it has no row; the message names the input event and its dprod job/event) |
 
 Codes are never renumbered or reused, so counts can be summed across files.
 

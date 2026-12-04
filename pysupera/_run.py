@@ -74,6 +74,38 @@ def _rows_by_input_id(particles):
     return rows
 
 
+def _events(store, issues, max_events=-1):
+    """
+    ``(input index, particles)`` of each input event read, in order.  An event
+    the JAXTPC files have no entry for (the simulation skipped it) is left
+    out and recorded in *issues* (``NO_JAXTPC_ENTRY``, for the whole file:
+    it has no row).  *max_events* >= 0 reads only that many inputs.
+
+    If no event has an entry although the JAXTPC files hold some, the files
+    do not go with the inputs: that raises.
+    """
+    from pysupera.issues import Issue
+    from pysupera.readers.format_jaxtpc import MissingEntry
+    n = len(store) if max_events < 0 else min(max_events, len(store))
+    n_read, with_entries = 0, 0
+    for i in range(n):
+        try:
+            particles = store[i]
+        except MissingEntry as e:
+            with_entries = max(with_entries, getattr(e, 'n_file_entries', 0))
+            issues.record(Issue.NO_JAXTPC_ENTRY, f"{e}; left out")
+            print(f"[run] input event {i}: no JAXTPC entry (skipped by the "
+                  f"simulation); left out")
+            continue
+        n_read += 1
+        yield i, particles
+    if n and not n_read and with_entries:
+        raise ValueError(
+            f"none of the {n} input event(s) has an entry in the JAXTPC files, "
+            f"which hold {with_entries} entries: the JAXTPC files are not the "
+            f"ones made from these inputs")
+
+
 def _wholly_outside_window(hit_stats):
     """
     Whether every deposit of an event arrived outside the readout window.
@@ -350,9 +382,8 @@ def main(cfg: DictConfig) -> None:
                 dynamic_ncols=True,
             )
 
-            for event_idx, particles in enumerate(store):
-                if _max_events >= 0 and event_idx >= _max_events:
-                    break
+            for _in_idx, particles in _events(store, _issues, _max_events):
+                event_idx = n_events          # the event's row in the output
                 n_events += 1
                 _ev_t: dict = {}   # per-event stage timings (seconds)
 
@@ -761,7 +792,7 @@ def main(cfg: DictConfig) -> None:
                                        kinematics=_tk,
                                        inst_kinematics=_inst_kin,
                                        frag_kinematics=_frag_kin)
-                writer.append_event(_layout)
+                writer.append_event(_layout, entry=_in_idx)
                 # ── Voxel mapping ──────────────────────────────────────────
                 # Built from the final particle list, so split particles carry
                 # their own share of the mapping and dropped ones contribute
@@ -791,7 +822,7 @@ def main(cfg: DictConfig) -> None:
                     profile['write_voxmap'] += _ev_t['write_voxmap']
 
                 _sources.append(getattr(store, 'last_input', None) or 0,
-                                getattr(store, 'last_input_event', event_idx),
+                                getattr(store, 'last_input_event', _in_idx),
                                 getattr(store, 'last_jaxtpc_entry', None))
                 if hasattr(writer, 'set_event_ids'):
                     _id = _sources.identity(len(_sources) - 1)

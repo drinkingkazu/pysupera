@@ -46,6 +46,9 @@ class Issue(IntEnum):
     #: None of the event's deposits arrived inside the readout window; the
     #: event was written empty.
     OUTSIDE_READOUT_WINDOW = 4
+    #: The EDepSim event has no entry in the JAXTPC files (the simulation
+    #: skipped it); the event was left out of the output.
+    NO_JAXTPC_ENTRY = 5
 
 
 #: One line per code, stored in the file next to the codes.
@@ -59,6 +62,8 @@ DESCRIPTION = {
         "every particle has an empty point cloud (allow_empty_image)",
     Issue.OUTSIDE_READOUT_WINDOW:
         "no deposit arrived inside the readout window; event written empty",
+    Issue.NO_JAXTPC_ENTRY:
+        "the event has no JAXTPC entry (the simulation skipped it); left out",
 }
 
 

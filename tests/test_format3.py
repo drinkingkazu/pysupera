@@ -64,3 +64,18 @@ def test_two_hits_files_open_at_once():
         assert 'entry_000000' in h._materialise('entry_000000').name
     a._mem.close()
     b._mem.close()
+
+
+def test_label_entries_keep_the_input_numbering(tmp_path):
+    """An input event left out leaves a gap, as in the JAXTPC files."""
+    cols = {c: (np.zeros((1, 4)) if c in _VEC4 else np.zeros(1).astype(_DTYPE[c]))
+            for c in COLUMNS}
+    inter = {c: ([b''] if c in _INTER_STR else np.zeros(1)) for c in INTER_COLUMNS}
+    p = str(tmp_path / 'l.h5')
+    with LabelWriter(p) as w:
+        for entry in (0, 2):
+            w.append_event(types.SimpleNamespace(columns=cols, interactions=inter, rows=range(1)),
+                           entry=entry)
+    with h5py.File(p) as f:
+        assert int(f['n_events'][()]) == 2
+        assert sorted(k for k in f if k.startswith('entry_')) == ['entry_000000', 'entry_000002']

@@ -19,7 +19,7 @@ def test_codes_are_fixed():
     """A summary across files depends on these; never renumber them."""
     assert {c.name: int(c) for c in Issue} == {
         "PRIMARY_TABLE_MISMATCH": 1, "NO_PRIMARY_TABLE": 2,
-        "EMPTY_IMAGE": 3, "OUTSIDE_READOUT_WINDOW": 4}
+        "EMPTY_IMAGE": 3, "OUTSIDE_READOUT_WINDOW": 4, "NO_JAXTPC_ENTRY": 5}
     assert set(DESCRIPTION) == set(Issue)
 
 

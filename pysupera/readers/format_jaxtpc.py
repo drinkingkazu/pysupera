@@ -447,6 +447,14 @@ def _build_visible_point_cloud(
 # Reader class
 # ---------------------------------------------------------------------------
 
+class MissingEntry(KeyError):
+    """An EDepSim event has no JAXTPC entry: the simulation skipped it.  A run
+    leaves the event out and records it (``Issue.NO_JAXTPC_ENTRY``)."""
+
+    def __str__(self):
+        return str(self.args[0]) if self.args else ""
+
+
 class JaxtpcHDF5Reader(EventReaderBase):
     """
     Produce visibility-filtered pysupera :class:`~pysupera.data.Particle`
@@ -957,8 +965,15 @@ class JaxtpcHDF5Reader(EventReaderBase):
         from ..identity import read_dprod_events
         f = self._inst_file
         keys = [k for k in f.keys() if k.startswith('entry_')]
+        #: entries in the JAXTPC file (any event's), to tell a wrong pairing
+        #: from a file whose events were all skipped
+        self._n_file_entries = len(keys)
         if not keys:
-            return None
+            # format 1 names its events event_NNN; a file with neither has no
+            # event at all (the simulation skipped every one)
+            if any(k.startswith('event_') for k in f.keys()):
+                return None
+            return [None] * self._n_events
         cfg = f.get('config')
         srcs = []
         if cfg is not None and 'source_files' in cfg:
@@ -975,6 +990,7 @@ class JaxtpcHDF5Reader(EventReaderBase):
             name = srcs[si] if si < len(srcs) else None
             by_src[(name, int(a['source_event_idx']))] = k
         ids = read_dprod_events(self._edepsim_file, self._n_events)
+        self._dprod_ids = ids
         if ids is not None and by_id:
             return [by_id.get((int(j), int(e)))
                     for j, e in zip(ids['job_id'], ids['job_event'])]
@@ -994,10 +1010,14 @@ class JaxtpcHDF5Reader(EventReaderBase):
             return f'event_{index:03d}'
         key = self._entries[index]
         if key is None:
-            raise KeyError(
-                f"EDepSim event {index} of {self._edepsim_path} has no entry in "
-                f"the JAXTPC file {self._inst_path}: the JAXTPC files must "
-                f"cover every event of the EDepSim inputs given with them.")
+            ids = getattr(self, '_dprod_ids', None)
+            who = (f" (job {int(ids['job_id'][index])}, event "
+                   f"{int(ids['job_event'][index])})" if ids is not None else "")
+            e = MissingEntry(
+                f"EDepSim event {index}{who} of {self._edepsim_path} has no "
+                f"entry in the JAXTPC file {self._inst_path}")
+            e.n_file_entries = getattr(self, '_n_file_entries', 0)
+            raise e
         ref = self._inst_file[key].attrs
         for name, fh in (('seg', self._seg_file), ('sensor', self._sensor_file)):
             if fh is None:
