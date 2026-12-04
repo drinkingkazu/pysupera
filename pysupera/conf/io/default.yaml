@@ -7,8 +7,8 @@ output_path: ???   # e.g. /data/events_merged.h5
 # (one group per event: particles, interactions, labels per group; no points).
 layout: points
 
-# HDF5 compression filter.
-#   lzf        — built into h5py; always available; fast decompression, good ratio. (default)
+# HDF5 compression filter (layout: label ignores it and writes Blosc-zstd).
+#   lzf        — built into h5py; always available; fast decompression, good ratio.
 #   lz4        — faster than lzf; requires `pip install hdf5plugin`.
 #   blosc_lz4  — parallel decompression via Blosc+LZ4; requires hdf5plugin.
 #   gzip       — standard DEFLATE; best ratio, slowest reads. Avoid for large files.

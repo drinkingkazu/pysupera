@@ -36,7 +36,7 @@ jaxtpc_step_deposit_path: ~
 #        threshold and the drift-time ambiguity, and the partitioner sees what
 #        the detector saw.  Requires a pixel-readout hits file and its sensor
 #        file.  The only way a pixel batch is read: the truth segments behind
-#        the hits are written alongside, in truth/.
+#        the hits are what points/flat stores.
 #
 # Roughly 3M hits per event against 143k detected deposits, so expect the
 # run to cost accordingly.
@@ -66,8 +66,9 @@ point_source: hits
 #          truth x to ~0.3 mm on group centres, 5.8 mm per hit.
 hit_x_from: nominal
 
-# Drop hits carrying less than this much charge, in ADC -- the units of the
-# JAXTPC hits file, which is the sensor image split by group.  0 disables
+# Drop hits carrying less than this much charge, in the units of the JAXTPC
+# hits file (ADC before format 3, electron/us in format 3), which is the
+# sensor image split by group.  0 disables
 # the cut, and 0 is the setting to keep.
 #
 # Which pixels become points is decided by the sensor image, not by this:
@@ -134,7 +135,7 @@ pixel_geometry_from_fit: false
 # separate from the anode because a fit cannot tell the two apart: the fitted
 # intercept is x_anode + drift_direction * mm_per_tick * reference_tick.
 #
-# 0 (default) — the readout window opens at Geant4 t=0, which is the case
+# 0           — the readout window opens at Geant4 t=0, which is the case
 #               whenever pre_window_us is 0.  A run with a pre-window has
 #               reference_tick = pre_window_us / time_step.
 #

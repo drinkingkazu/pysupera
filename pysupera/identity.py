@@ -16,12 +16,12 @@ Every 4.1 output records, per event, the input it was made from::
 and, when every EDepSim input carries a dprod production's event table
 (``/dprod/events``), the event's identity, copied from it unchanged::
 
-    events/event_id      (n_events,) int64  unique within the production campaign
+    events/event_id      (n_events,) int64  unique within the origin campaign
     events/job_id        (n_events,) int64  the production job that generated it
     events/job_event     (n_events,) int64  its number within that job
 
 The identity is what pairs an event with the same event in any other file of
-the production (EDepSim, JAXTPC sensor/step/hits, other pysupera outputs).
+the production (EDepSim, JAXTPC sensor/hits/step_deposit, other pysupera outputs).
 """
 
 from __future__ import annotations

@@ -484,7 +484,8 @@ class LabelWriter(EventWriterV3):
         entry_NNNNNN/volume_V/fragment_id    row g-1 is group g of volume V (-1 none)
         entry_NNNNNN/volume_V/is_le          likewise
         entry_NNNNNN attrs                   event_id, job_id, job_event (dprod input)
-        events/, inputs/, issues/            as in the other layout
+        events/, inputs/, issues/            as in the other layout (events/
+                                             has no offsets)
 
     No points and no per-hit labels: a hit's fragment is that of its group.
     """

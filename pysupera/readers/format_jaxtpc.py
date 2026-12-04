@@ -943,13 +943,14 @@ class JaxtpcHDF5Reader(EventReaderBase):
         """
         Pair every EDepSim event with its JAXTPC entry.
 
-        A format-2 JAXTPC file (``entry_NNNNNN`` groups) numbers entries by
+        A format-2 or -3 JAXTPC file (``entry_NNNNNN`` groups) numbers entries by
         their position in the file only, and may hold the events of several
         EDepSim files (``--merge-output``).  Each entry says which event it
         is: ``job_id`` / ``job_event`` when the inputs came from a dprod
         production (matched against this EDepSim file's ``/dprod/events``),
         and always ``source_index`` (into ``config/source_files``) and
-        ``source_event_idx`` (matched by file name).  Returns a list, one
+        ``source_event_idx`` (matched by file name: the EDepSim file's, or in
+        format 3 the step file's).  Returns a list, one
         entry name (or None if absent) per EDepSim event; None for a
         format-1 file.
         """

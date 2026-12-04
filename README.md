@@ -237,6 +237,8 @@ the same order as the file's CSR, so row *k* lines up with entry *k* of the
 output's `hit_labels`. It finds planes structurally and copies `config`, so
 it needs no flag to tell wire from pixel. `--centres-only` keeps just the
 group centres, for a much smaller file when the per-hit rows are not needed.
+It reads the pre-format-3 CSR names (`center_*`, `delta_*`, `charges_*`); from a
+format 3 hits file it copies only `group_ids`.
 
 The viewers read format 4.x (and `vis_force.html` also 2.x), and refuse a 3.x
 output with a note to regenerate it. They take LE from the fragment, as the
@@ -746,11 +748,13 @@ stores each point **once**. On a two-event file that is 6.4 MiB → 1.7 MiB.
 
 One `entry_NNNNNN` per event with `particles/` and `interactions/` (the columns
 below, without `pc_*`) and, per `volume_N`, `fragment_id` and `is_le`, where row
-g-1 is group g. Vectors are float32. There are no points or hit labels.
+g-1 is group g. The float64 columns (`mass` and the kinematics vectors) are
+float32. There are no points or hit labels, and `events/` has no `offsets`.
 `geant4_trackid` and `geant4_parent_trackid` are written as `track_id` and
 `parent_track_id`: they are the mctruth particle row (the step file's `track_id`),
-not Geant4's track id. Each `entry_NNNNNN` has the dprod `event_id`, `job_id` and
-`job_event` as attributes.
+not Geant4's track id. When the inputs carry `/dprod/events`, each `entry_NNNNNN`
+has the dprod `event_id`, `job_id` and `job_event` as attributes. Every dataset is
+Blosc-zstd (`io.compression` does not apply), so readers need `import hdf5plugin`.
 
 Format 3 inputs (step, mctruth, hits and step_deposit files): `io.input_path` is the
 mctruth file, `reader.jaxtpc_seg_path` the step file, `reader.jaxtpc_inst_path` the
@@ -1182,7 +1186,7 @@ through the same code path:
 |---|---|---|
 | plane subgroups per volume | `U`, `V`, `Y` | `Pixel` |
 | what one hit records | a wire and a drift tick | two pixel indices and a drift tick |
-| hit centres in the hits file | `center_wires`, `center_times` | `center_py`, `center_pz`, `center_times` |
+| hit centres in the hits file | `center_wires`, `center_times` (format 3: `group_center_wire`, `group_center_time`) | `center_py`, `center_pz`, `center_times` (format 3: `group_center_py`, `group_center_pz`, `group_center_time`) |
 | the image it forms | three 2-D projections | one natively 3-D image |
 
 **Nothing in the reader branches on this, and that is the point.** Visibility
@@ -1245,9 +1249,12 @@ still overrides them. `preset=cubic_pixel_hits` is kept as an alias for
 #### Which pixels: the sensor image
 
 The hits file is the sensor image split by group — summed over groups, a
-pixel's hit charge is its sensor ADC. But JAXTPC thresholds the *sum*
-(`threshold_adc`, 7 ADC here) and keeps every group's share regardless, so
-about half the pixels in the hits file are ones the sensor never recorded.
+pixel's hit charge is its sensor value. But a JAXTPC before format 3 thresholds
+the *sum* (`threshold_adc`, 7 ADC here) and keeps every group's share regardless,
+so about half the pixels in such a hits file are ones the sensor never recorded.
+A format 3 hits file stores entries only on sensor pixels and not every entry of
+a pixel (JAXTPC `production/save.py:select_hits`), so there the mask removes
+almost nothing and a pixel's stored entries need not sum to its sensor value.
 Hit mode therefore keeps a hit only on a pixel the sensor file holds, which
 makes the labelled cloud cover the model's input image exactly: every
 sensor pixel gets a label and no other pixel does. The run summary reports
@@ -1261,7 +1268,8 @@ eight hits, one per group share; the mask removes only 14% of the hit
 entries, since the pixels it drops are the faint ones with few shares. Those
 are the hits `hit_labels/` marks `on_sensor = false` and labels -1.
 
-`reader.hit_charge_threshold` (ADC, per share) defaults to 0. It is applied
+`reader.hit_charge_threshold` (per share, in the hits file's charge unit: ADC
+before format 3, electron/µs in format 3) defaults to 0. It is applied
 after the mask, so any positive value leaves on-sensor hits unlabelled —
 which the writer refuses.
 
@@ -1312,7 +1320,7 @@ after the readout window closed.
 **`hit_labels/` — one label per hit, aligned with the JAXTPC hits file.**
 A *hit* is one entry of a plane's CSR in the hits file: one sample, a pixel
 (or wire) and a tick with its charge — for pixel, an entry of
-`Pixel/charges_i16`. For every plane of every volume, entry *k* labels CSR
+`Pixel/charges_i16` (format 3: `Pixel/charge`). For every plane of every volume, entry *k* labels CSR
 entry *k* of that plane in the hits file (`entry_N/volume_V/<source>`, with
 `N` = `events/jaxtpc_entry[ev]`), so a loader reads hits and labels with the
 same index:
@@ -1390,11 +1398,12 @@ separate from the anode because **a fit cannot tell the two apart** — the
 fitted intercept is `x_anode + drift_direction · mm_per_tick ·
 reference_tick`. So the anode is taken from the volume's stated extent
 (`config/volume_ranges`, which is geometry and not in doubt) and the
-reference tick is read off as what remains. On a run whose window opens at
-Geant4 t=0 it comes out at zero, which is the cross-check; on a run with a
-pre-window it comes out at the pre-window.
+reference tick is stated too: `reader.hit_reference_tick`, or, when it is not
+set, the hits file's pre-window (`pre_window_us / time_step_us`, format 3) or
+0. The tick the data implies is reported as `reference_tick_derived`: zero on a
+run whose window opens at Geant4 t=0, the pre-window on a run with one.
 
-Setting it explicitly overrides the derivation. The calibration residual
+The calibration residual
 still tests the *geometry* — pitch, velocity, drift direction, all
 measurements — but deliberately does **not** test the stated tick: that is a
 choice about where t=0 sits, and asking "what if the trigger were 100 ticks
@@ -1766,6 +1775,7 @@ inputs/edepsim        (I,) str        the EDepSim inputs, in run order
 inputs/jaxtpc_step    (I,) str        their JAXTPC step / hits / sensor files,
 inputs/jaxtpc_hits    (I,) str        one row per EDepSim input ("" when not
 inputs/jaxtpc_sensor  (I,) str        used; a merged JAXTPC file repeats)
+inputs/jaxtpc_step_deposit (I,) str   (format 3)
 events/input          (n_events,) int32  row of inputs/ the event came from
 events/input_event    (n_events,) int64  its event index in that EDepSim file
 events/jaxtpc_entry   (n_events,) int64  its JAXTPC entry (entry_NNNNNN), -1 without
@@ -1775,13 +1785,15 @@ When every EDepSim input comes from a dprod production -- it carries
 `/dprod/events` -- the event's identity is copied from it unchanged:
 
 ```
-events/event_id       (n_events,) int64  unique within the production campaign
+events/event_id       (n_events,) int64  unique within the origin campaign
 events/job_id         (n_events,) int64  the production job that generated it
 events/job_event      (n_events,) int64  its number within that job
 ```
 
-`event_id` is the same in the EDepSim file, the JAXTPC sensor/step/hits entries
-(their `event_id` attribute) and here, so it pairs an event across all of them.
+`event_id` is the same in the EDepSim file, the JAXTPC entries (their `event_id`
+attribute; sensor/hits/step_deposit in format 3) and here, so it pairs an event
+across all of them. It is unique within the campaign whose stage 1 generated the
+events (dprod's `@origin_campaign`), not within a derived campaign's own name.
 `EventStoreV3.event_ids()` and `.event_sources()` return these columns.
 
 ### Issues
@@ -2098,11 +2110,15 @@ file per input) or one path all inputs share -- the files JAXTPC writes with
 EDepSim event's JAXTPC entry by its identity attributes:
 
 ```bash
-run_pysupera reader=jaxtpc_wire io.output_path=/data/supera_wire_j000120-000124.h5 \
-    "io.input_path=['/data/edepsim_j000120-000120.h5','/data/edepsim_j000121-000121.h5']" \
-    reader.jaxtpc_seg_path=/data/step/sim_wire_step_jaxtpc_wire_j000120-000124.h5 \
-    reader.jaxtpc_inst_path=/data/hits/sim_wire_hits_jaxtpc_wire_j000120-000124.h5
+run_pysupera reader=jaxtpc_wire io.layout=label io.output_path=/data/supera_wire_j000120-000121.h5 \
+    "io.input_path=['/data/edepsim_j000120-000120_mctruth.h5','/data/edepsim_j000121-000121_mctruth.h5']" \
+    "reader.jaxtpc_seg_path=['/data/edepsim_j000120-000120_step.h5','/data/edepsim_j000121-000121_step.h5']" \
+    reader.jaxtpc_inst_path=/data/hits/sim_wire_hits_jaxtpc_wire_j000120-000121.h5 \
+    reader.jaxtpc_step_deposit_path=/data/step_deposit/sim_wire_step_deposit_jaxtpc_wire_j000120-000121.h5
 ```
+
+(Format 3, as dprod's stage 3 runs it: the step files are per input, like the
+mctruth files.)
 
 The events are written in input order; `events/input` says which input each
 came from (see [Inputs and event identity](#inputs-and-event-identity)).

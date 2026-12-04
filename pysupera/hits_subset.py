@@ -1,11 +1,12 @@
 """
 Extract a viewer-sized slice of a JAXTPC hits file.
 
-``vis_hits.html`` reads only each readout plane's per-group *centres* --
-never the per-tick CSR arrays (``charges_i16``, ``delta_times``,
-``delta_wires`` / ``delta_py`` / ``delta_pz``), which are the bulk of the
-file.  A handful of events therefore comes to about a megabyte against the
-original gigabyte.
+The viewers draw one row per hit, so by default every CSR entry is decoded
+(:func:`decode_hits`) and written with each plane's per-group centres; the raw
+CSR arrays (``charges_i16``, ``delta_*``) are left behind.  ``--centres-only``
+keeps just the centres, a small fraction of the size.  Only the pre-format-3
+names are read: from a format 3 hits file (``group_center_*``, ``offset_*``,
+``charge``) only ``group_ids`` is copied.
 
 Which centres those are depends on the readout JAXTPC simulated:
 
