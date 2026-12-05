@@ -306,7 +306,7 @@ def _check_ranges(offsets, pos, frag_groups, inst_groups, is_le,
 
 def build_layout(particles, frag_groups, inst_groups, vertices=None,
                  keep=(), kinematics=None, inst_kinematics=None,
-                 frag_kinematics=None):
+                 frag_kinematics=None, drift_geometry=None):
     """
     Decide storage order, row selection and group ranges for one event.
 
@@ -346,6 +346,11 @@ def build_layout(particles, frag_groups, inst_groups, vertices=None,
         the same function from the fragments.  A fragment row that heads no
         written instance takes them; an instance row keeps its instance's.
         Every other row gets NaN.
+    drift_geometry : pysupera.nominal.DriftGeometry or None
+        The readout geometry the nominal-frame columns (``first_pos_nominal``,
+        ``last_pos_nominal``, ``vertex_nominal`` and their volume / status)
+        are made with, from each endpoint's own 4-vector.  None (no readout:
+        not a JAXTPC input) leaves them NaN with status ``no geometry``.
 
     Returns
     -------
@@ -667,6 +672,9 @@ def build_layout(particles, frag_groups, inst_groups, vertices=None,
         columns[name] = np.fromiter(
             (row_index[int(x)] if x >= 0 else -1 for x in v),
             dtype=np.int32, count=len(v))
+
+    from .nominal import add_nominal_columns
+    add_nominal_columns(columns, interactions, drift_geometry)
 
     return EventLayout(order, rows, pc_offsets, columns, int(pc_offsets[-1]),
                        interactions, row_of=row_index)

@@ -659,6 +659,10 @@ class JaxtpcHDF5Reader(EventReaderBase):
             self._inst_file    = h5py.File(inst_path, 'r')
         self._sensor_file  = (h5py.File(sensor_path, 'r')
                               if sensor_path else None)
+        # The geometry of the nominal-frame endpoints, settled now so a run
+        # it cannot serve (space charge, a stated geometry that disagrees
+        # with the file) stops before its first event.
+        self._drift_geom = self._read_drift_geometry()
         if point_source == 'hits':
             self._check_same_batch()
 
@@ -1811,6 +1815,33 @@ class JaxtpcHDF5Reader(EventReaderBase):
     def point_source(self) -> str:
         """``'deposits'`` (truth geometry) or ``'hits'`` (detected image)."""
         return self._point_source
+
+    def _read_drift_geometry(self):
+        """
+        :class:`~pysupera.nominal.DriftGeometry` from the hits file's
+        ``/config``, checked against this reader's stated values; None for an
+        input whose config states no volume ranges (pre-format-3 files).
+        """
+        from ..nominal import drift_geometry_from_config
+        cfg = self._inst_file.get('config')
+        if cfg is None or 'volume_ranges' not in cfg:
+            import warnings
+            warnings.warn(
+                f"{self._inst_path} states no volume_ranges in /config: the "
+                f"nominal-frame endpoints are left NaN (status 3)",
+                RuntimeWarning, stacklevel=2)
+            return None
+        pixel = read_readout_type(self._inst_file) == 'pixel'
+        return drift_geometry_from_config(
+            cfg,
+            pixel_pitch_mm=self._pixel_pitch_mm if pixel else None,
+            pixel_drift_direction=self._pixel_drift_direction,
+            drift_velocity_mm_us=self._drift_velocity_mm_us)
+
+    @property
+    def drift_geometry(self):
+        """The :class:`~pysupera.nominal.DriftGeometry` of this input, or None."""
+        return self._drift_geom
 
     @property
     def pixel_geometry(self) -> list | None:

@@ -4,7 +4,7 @@ import types
 import h5py
 import numpy as np
 
-from pysupera.io_v3 import COLUMNS, INTER_COLUMNS, LabelWriter, _DTYPE, _INTER_STR, _VEC4
+from pysupera.io_v3 import COLUMNS, INTER_COLUMNS, LabelWriter, _DTYPE, _INTER_STR, _width
 from pysupera.readers.format3 import volume_groups
 
 
@@ -25,9 +25,10 @@ def test_volume_groups(tmp_path):
 
 def test_label_layout(tmp_path):
     n = 3
-    cols = {c: (np.arange(n * 4, dtype=float).reshape(n, 4) if c in _VEC4
+    cols = {c: (np.arange(n * _width(c), dtype=float).reshape(n, _width(c)) if _width(c) > 1
                 else np.arange(n).astype(_DTYPE[c])) for c in COLUMNS}
-    inter = {c: ([b''] if c in _INTER_STR else np.zeros(1)) for c in INTER_COLUMNS}
+    inter = {c: ([b''] if c in _INTER_STR else np.zeros((1, 3)) if _width(c) > 1 else np.zeros(1))
+             for c in INTER_COLUMNS}
     p = str(tmp_path / 'l.h5')
     with LabelWriter(p) as w:
         w.append_event(types.SimpleNamespace(columns=cols, interactions=inter, rows=range(n)))

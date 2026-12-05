@@ -1,5 +1,5 @@
 """
-Writer and reader for the 4.x on-disk format (4.2.0 written).
+Writer and reader for the 4.x on-disk format (4.3.0 written).
 
 One particle table, and each point stored exactly once.  See
 :mod:`pysupera.layout` for how a single event's ordering, row selection and
@@ -11,7 +11,7 @@ Layout
 ------
 ::
 
-    format_version   scalar str  "4.2.0"
+    format_version   scalar str  "4.3.0"
     n_events         scalar int64
     events/offsets   (n_events+1,) int64   particle rows per event
     events/input, events/input_event, events/jaxtpc_entry, inputs/*
@@ -38,8 +38,21 @@ Layout
     particles/<col>  (M,)                  see _INT32 / _INT8 / _INT64 / _FLOAT64
     particles/<kin>  (M, 4) float64        see _VEC4: [x, y, z, t] (mm, ns)
                                            or [px, py, pz, E] (MeV, E total)
+    particles/first_pos_nominal, last_pos_nominal
+                     (M, 3) float32        4.3: first_pos / last_pos in the
+                                           readout's nominal drift frame (mm);
+                                           NaN unless *_status is 0
+    particles/first_volume, last_volume, first_status, last_status
+                     (M,) int8             4.3: volume of the true position
+                                           (-1 none) and pysupera.nominal
+                                           status (0 ok, 1 outside every
+                                           volume, 2 no position, 3 no
+                                           readout geometry)
     inter/offsets    (n_events+1,) int64   interaction rows per event
     inter/<col>      (K,)                  see _INTER
+    inter/vertex_nominal (K, 3) float32,   4.3: the vertex x, y, z, time in
+    inter/vertex_volume, vertex_status     the nominal drift frame, as for
+                     (K,) int8             first_pos_nominal
 
 Index conventions
 -----------------
@@ -92,6 +105,13 @@ shower has no ``last_*``.  NaN where unknown; see pysupera.kinematics.
 table, so the vertex a particle came from is one lookup away.  Interactions no
 stored particle references are dropped and the rest renumbered, which is why
 the original vertex row survives as ``vertex_id``.
+
+Nominal frame (4.3): ``*_nominal`` is where the readout puts a point,
+assuming the interaction at Geant4 ``t = 0``: ``x - drift_direction *
+drift_velocity * t``, ``y`` and ``z`` unchanged (:mod:`pysupera.nominal`), the
+frame of the JAXTPC hits.  The physical ``first_pos`` / ``last_pos`` and
+vertex ``x, y, z`` are unchanged.  A 4.2 file has none of these columns, and
+the reader leaves them out.
 """
 
 from __future__ import annotations
@@ -106,7 +126,8 @@ _LE_CODE = _ST.kLEScatter.value
 
 #: 4.2.0: a particle id is its row within the event (4.1 and earlier: its
 #: index in the partitioner's full list, so not a row).
-FORMAT_VERSION_V3 = "4.2.0"
+#: 4.3.0: nominal-frame endpoints and vertices (pysupera.nominal).
+FORMAT_VERSION_V3 = "4.3.0"
 
 #: points/flat's columns when nothing else is given: a deposit, as the plain
 #: EDepSim reader produces it.  JAXTPC input adds direction and momentum.
@@ -146,12 +167,21 @@ _FLOAT64 = ("mass",)
 #: (M, 4) float64 kinematics; see pysupera.layout.KINEMATICS_COLUMNS.
 _VEC4 = ("start_pos", "start_mom", "first_pos", "first_mom",
          "last_pos", "last_mom", "end_pos", "end_mom")
-COLUMNS = _INT32 + _INT8 + _INT64 + _FLOAT64 + _VEC4
+#: 4.3: (M, 3) float32, first_pos / last_pos in the nominal drift frame,
+#: and the volume and status of each (pysupera.nominal).
+_NOM3 = ("first_pos_nominal", "last_pos_nominal")
+_NOM_INT8 = ("first_volume", "last_volume", "first_status", "last_status")
+COLUMNS = _INT32 + _INT8 + _INT64 + _FLOAT64 + _VEC4 + _NOM3 + _NOM_INT8
 
 _DTYPE = {**{c: np.int32 for c in _INT32},
-          **{c: np.int8 for c in _INT8},
+          **{c: np.int8 for c in _INT8 + _NOM_INT8},
           **{c: np.int64 for c in _INT64},
-          **{c: np.float64 for c in _FLOAT64 + _VEC4}}
+          **{c: np.float64 for c in _FLOAT64 + _VEC4},
+          **{c: np.float32 for c in _NOM3}}
+
+#: Width of a 2-D column, 1 for the rest.
+def _width(c):
+    return 4 if c in _VEC4 else 3 if c in _NOM3 or c in _INTER_NOM3 else 1
 
 # Ranges are stored absolute, so every one of these needs the event's point
 # base added as events are appended.
@@ -168,10 +198,15 @@ _INTER_I32 = ("interaction_id", "vertex_id", "part_start", "part_end")
 _INTER_I64 = ("pc_start", "pc_end")
 _INTER_F32 = ("x", "y", "z", "time", "energy_sum", "ke_sum")
 _INTER_STR = ("reaction",)
-INTER_COLUMNS = _INTER_I32 + _INTER_I64 + _INTER_F32 + _INTER_STR
+#: 4.3: the vertex in the nominal drift frame, its volume and status.
+_INTER_NOM3 = ("vertex_nominal",)
+_INTER_I8 = ("vertex_volume", "vertex_status")
+INTER_COLUMNS = (_INTER_I32 + _INTER_I64 + _INTER_F32 + _INTER_STR
+                 + _INTER_NOM3 + _INTER_I8)
 _INTER_DTYPE = {**{c: np.int32 for c in _INTER_I32},
                 **{c: np.int64 for c in _INTER_I64},
-                **{c: np.float32 for c in _INTER_F32},
+                **{c: np.float32 for c in _INTER_F32 + _INTER_NOM3},
+                **{c: np.int8 for c in _INTER_I8},
                 **{c: object for c in _INTER_STR}}
 
 _INTER_POINT_COLS = ("pc_start", "pc_end")
@@ -241,8 +276,9 @@ class EventWriterV3:
         for c in INTER_COLUMNS:
             dt = (h5py.string_dtype() if c in _INTER_STR
                   else _INTER_DTYPE[c])
-            g.create_dataset(c, shape=(0,), maxshape=(None,), dtype=dt,
-                             chunks=(rows,), **self._ckw)
+            w = () if _width(c) == 1 else (_width(c),)
+            g.create_dataset(c, shape=(0,) + w, maxshape=(None,) + w, dtype=dt,
+                             chunks=(rows,) + w, **self._ckw)
 
         # groups/: JAXTPC group -> owning particle id, one int32 per group,
         # -1 where no stored particle claims it.  Written only in JAXTPC
@@ -274,7 +310,7 @@ class EventWriterV3:
         pg = f.create_group("particles")
         for c in COLUMNS:
             dt = _DTYPE[c]
-            w = 4 if c in _VEC4 else 1
+            w = _width(c)
             rows_c = _chunk_rows(w, np.dtype(dt).itemsize,
                                  _CHUNK_TARGET_BYTES_META)
             pg.create_dataset(c, shape=(0,) + ((w,) if w > 1 else ()),
@@ -535,7 +571,10 @@ class LabelWriter(EventWriterV3):
                 g.create_dataset(c, data=[v.decode() if isinstance(v, bytes) else str(v)
                                           for v in x], dtype=h5py.string_dtype())
             else:
-                self._put(g, c, np.asarray(x, dtype=_INTER_DTYPE[c]))
+                x = np.asarray(x, dtype=_INTER_DTYPE[c])
+                if _width(c) > 1:
+                    x = x.reshape(-1, _width(c))
+                self._put(g, c, x)
         self._n_events += 1
         self._f["n_events"][()] = np.int64(self._n_events)
 
@@ -726,7 +765,9 @@ class EventStoreV3:
             ev += n
         a, b = int(self._ev[ev]), int(self._ev[ev + 1])
         pa, pb = int(self._po[ev]), int(self._po[ev + 1])
-        cols = {c: self._f[f"particles/{c}"][a:b] for c in COLUMNS}
+        pg = self._f["particles"]
+        # a 4.2 file has no nominal-frame columns: left out, not invented
+        cols = {c: pg[c][a:b] for c in COLUMNS if c in pg}
         # Rebase the absolute point ranges onto this event's slice, leaving
         # the -1 sentinel alone, so every index in the view shares one origin.
         for c in _POINT_RANGE_COLS:
@@ -735,8 +776,11 @@ class EventStoreV3:
         inter: dict = {}
         if self._io is not None:
             ia, ib = int(self._io[ev]), int(self._io[ev + 1])
+            ig = self._f["inter"]
             for c in INTER_COLUMNS:
-                v = self._f[f"inter/{c}"][ia:ib]
+                if c not in ig:
+                    continue
+                v = ig[c][ia:ib]
                 if c in _INTER_STR:
                     inter[c] = np.array(
                         [x.decode() if isinstance(x, bytes) else str(x)
